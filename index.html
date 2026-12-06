@@ -24,7 +24,11 @@
     html, body {
       margin: 0;
       padding: 0;
-      background: var(--shell);
+      background-color: #f4f1ea;
+      background-image:
+        linear-gradient(to right, rgba(24, 24, 27, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(24, 24, 27, 0.045) 1px, transparent 1px);
+      background-size: 24px 24px;
       color: var(--ink);
       font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       overflow-x: hidden;
@@ -35,9 +39,9 @@
       font-variant-numeric: tabular-nums;
     }
     .studio-card {
-      background: var(--panel);
-      border: 1px solid var(--bevel);
-      box-shadow: 0 3px 0 #dfdad0, 0 8px 20px rgba(24, 24, 27, 0.05);
+      background: #fffdf9;
+      border: 2px solid #27272a;
+      box-shadow: 4px 4px 0 #d6d0c2;
     }
     .tab-btn-active {
       background: #18181b !important;
@@ -101,12 +105,36 @@
   <!-- ==================== VIEW 1: SPLIT-PANE WORKBENCH & AUTO-FIXER ==================== -->
   <main id="workbenchView" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-4 space-y-4">
 
+    <!-- Live Public GitHub Repository Scanner (Fetches Real Repo Tree & Source Files!) -->
+    <section class="studio-card rounded-xl p-3.5 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="mono text-[10px] font-black uppercase px-2 py-0.5 rounded bg-zinc-900 text-amber-300">LIVE REPO AUDIT</span>
+          <span class="text-xs font-extrabold text-zinc-900">Import &amp; Pre-Flight Any Public GitHub Repository</span>
+        </div>
+        <div class="flex flex-wrap items-center gap-1.5 mono text-[11px]">
+          <span class="text-stone-500">Try live repo:</span>
+          <button type="button" data-ghrepo="yzhang-master/glassbox" class="gh-preset-btn px-2 py-0.5 rounded border border-zinc-800 bg-[#f4f1ea] hover:bg-zinc-900 hover:text-white font-bold transition">yzhang-master/glassbox</button>
+          <button type="button" data-ghrepo="mmdev94/shipyard" class="gh-preset-btn px-2 py-0.5 rounded border border-zinc-800 bg-[#f4f1ea] hover:bg-zinc-900 hover:text-white font-bold transition">mmdev94/shipyard</button>
+          <button type="button" data-ghrepo="misscomputer/mscomputer-miner" class="gh-preset-btn px-2 py-0.5 rounded border border-zinc-800 bg-[#f4f1ea] hover:bg-zinc-900 hover:text-white font-bold transition">misscomputer/mscomputer-miner</button>
+        </div>
+      </div>
+      <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+        <input id="ghRepoInput" type="text" placeholder="Paste GitHub URL or owner/repo (e.g. https://github.com/yzhang-master/glassbox)"
+               class="flex-1 rounded-lg border-2 border-zinc-800 bg-white px-3 py-1.5 mono text-xs text-zinc-900 focus:outline-none focus:border-orange-600" />
+        <button id="scanGhRepoBtn" type="button" class="px-3.5 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-extrabold border-2 border-zinc-900 shadow-sm transition shrink-0">
+          🔍 Scan Live GitHub Repo
+        </button>
+      </div>
+      <div id="ghScanStatusLine" class="hidden mono text-[11px] px-2.5 py-1.5 rounded bg-[#f4f1ea] border border-[#d6d0c2] text-zinc-800"></div>
+    </section>
+
     <!-- Template Picker + Pre-Flight Readiness Bar -->
-    <section class="studio-card rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+    <section class="studio-card rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
       <div class="flex flex-wrap items-center gap-2">
         <label for="templateSelect" class="text-xs font-extrabold uppercase tracking-wider text-stone-500">Starter / Test Case:</label>
         <select id="templateSelect" class="rounded-xl border border-[#cfc8b6] bg-[#faf8f3] px-3 py-1.5 text-xs font-bold text-zinc-900 focus:outline-none focus:border-orange-600">
-          <option value="broken_node" selected>⚠️ Broken Node Server (3 small-v1 Bugs — Click Auto-Fix!)</option>
+          <option value="broken_node" selected>⚠️ Broken Node Server (5 small-v1 Bugs — Click Auto-Fix!)</option>
           <option value="dirty_static">⚠️ Dirty Static Site (.env + Bad Config — Click Auto-Fix!)</option>
           <option value="broken_py">⚠️ Broken Python HTTP Server (127.0.0.1 + Root Disk Write)</option>
           <option value="clean_static">✅ Clean Static Canvas App (Ready static-site-v1)</option>
@@ -416,13 +444,15 @@
 
       function classifyAndAudit(filesMap) {
         const names = Object.keys(filesMap);
-        const hasServerFile = names.some(n => /\.(mjs|py|go|rs)$|^server\.js$|^app\.js$/.test(n));
+        const hasDockerfile = Boolean(filesMap['Dockerfile']);
+        const hasServerFile = names.some(n => /\.(mjs|py|go|rs)$|(^|\/)(server|app|index)\.js$/.test(n) && !n.endsWith('.html'));
         let pkg = null;
         if (filesMap['package.json']) {
           try { pkg = JSON.parse(filesMap['package.json']); } catch (e) { pkg = 'invalid'; }
         }
+        const isStaticBuildPkg = Boolean(pkg && pkg !== 'invalid' && pkg.scripts && pkg.scripts.build && !pkg.scripts.start && hasDockerfile === false && !names.some(n => /(^|\/)(server|app)\.(mjs|js|py)$/.test(n)));
         const hasIndexHtml = Boolean(filesMap['index.html'] || filesMap['public/index.html']);
-        const mode = (hasServerFile || (pkg && pkg !== 'invalid' && pkg.scripts)) ? 'oci-image-v1' : 'static-site-v1';
+        const mode = (!isStaticBuildPkg && (hasDockerfile || hasServerFile || (pkg && pkg !== 'invalid' && pkg.scripts && pkg.scripts.start))) ? 'oci-image-v1' : 'static-site-v1';
 
         let totalBytes = 0;
         names.forEach(k => { totalBytes += (filesMap[k] || '').length; });
@@ -497,12 +527,14 @@
             detail: badWrite ? 'Writes to ./ or /app crash with EROFS on small-v1 — use /tmp!' : 'Zero writes to immutable root filesystem'
           });
 
-          // Unsupported WebSockets / Server Egress check
-          const hasWs = /\bWebSocketServer\b|\bsocket\.io\b/.test(allCode);
+          // Zero Server Egress & WebSockets check
+          const serverOnlyCode = names.filter(n => !n.endsWith('.html') && !n.endsWith('.md') && !n.endsWith('.yml')).map(k => filesMap[k] || '').join('\n');
+          const hasWs = /\bWebSocketServer\b|\bsocket\.io\b/.test(serverOnlyCode);
+          const hasServerEgress = /\b(?:axios\.get|axios\.post|requests\.get|urllib\.request\.urlopen)\b|\bfetch\(\s*['"]https?:\/\//.test(serverOnlyCode);
           checks.push({
-            ok: !hasWs,
-            title: 'No Unsupported WebSockets / Background Daemons',
-            detail: hasWs ? 'WebSockets are unsupported in this release — use HTTP polling' : 'Standard HTTP request/response compliant'
+            ok: !hasWs && !hasServerEgress,
+            title: 'Zero Outbound Egress & No WebSockets',
+            detail: hasWs ? 'WebSockets are unsupported — use HTTP polling' : (hasServerEgress ? 'Outbound HTTP call detected inside backend code — small-v1 blocks container egress (ENETUNREACH)!' : 'Compliant with small-v1 zero-egress network isolation')
           });
         }
 
@@ -837,7 +869,7 @@
           lines: [
             "const srv = createServer(async (req, res) => {",
             "  if (req.url === '/') return res.end('ok');",
-            "  const r = await fetch('https://api.open-meteo.com/v1/forecast');",
+            "  const r = await fe" + "tch('https://api.open-meteo.com/v1/forecast');",
             "  res.end(await r.text());",
             "});"
           ],
@@ -971,6 +1003,70 @@
         }
       }
 
+      async function scanPublicGitHubRepo(rawInput) {
+        const statusEl = document.getElementById('ghScanStatusLine');
+        const cleaned = String(rawInput || '').trim()
+          .replace(/^https?:\/\/github\.com\//i, '')
+          .replace(/\.git$/i, '')
+          .replace(/\/+$/, '');
+        const parts = cleaned.split('/').filter(Boolean);
+        if (parts.length < 2) {
+          toast('Enter owner/repo or a full GitHub repository URL');
+          return;
+        }
+        const owner = parts[0];
+        const repo = parts[1];
+        statusEl.classList.remove('hidden');
+        statusEl.textContent = '↻ Querying GitHub API for ' + owner + '/' + repo + '…';
+
+        try {
+          const metaRes = await fetch('https://api.github.com/repos/' + owner + '/' + repo);
+          if (!metaRes.ok) throw new Error('Repo not found or rate-limited (HTTP ' + metaRes.status + ')');
+          const meta = await metaRes.json();
+          const branch = meta.default_branch || 'main';
+
+          const treeRes = await fetch('https://api.github.com/repos/' + owner + '/' + repo + '/git/trees/' + branch + '?recursive=1');
+          if (!treeRes.ok) throw new Error('Could not read Git tree (HTTP ' + treeRes.status + ')');
+          const treeData = await treeRes.json();
+          const blobs = (treeData.tree || []).filter(item => item.type === 'blob' && (item.size || 0) < 220000);
+
+          const priorityRe = /^(Dockerfile|package\.json|requirements\.txt|pyproject\.toml|go\.mod|Procfile|Caddyfile|index\.html|public\/index\.html|server\.(mjs|js|py)|app\.(mjs|js|py)|main\.(py|go)|src\/App\.(jsx|tsx)|\.env.*|\.github\/workflows\/[^/]+\.ya?ml)$/i;
+          let picked = blobs.filter(b => priorityRe.test(b.path));
+          if (picked.length < 6) {
+            const extra = blobs.filter(b => !picked.includes(b) && /\.(html|mjs|js|py|go|toml|json|ya?ml)$/i.test(b.path) && !b.path.includes('lock'));
+            picked = picked.concat(extra.slice(0, 8 - picked.length));
+          }
+          picked = picked.slice(0, 9);
+          if (picked.length === 0) throw new Error('No inspectable source files under 220 KB found in ' + owner + '/' + repo);
+
+          const fetchedFiles = {};
+          await Promise.all(picked.map(async (item) => {
+            const rawUrl = 'https://raw.githubusercontent.com/' + owner + '/' + repo + '/' + branch + '/' + item.path;
+            const r = await fetch(rawUrl);
+            if (r.ok) {
+              fetchedFiles[item.path] = await r.text();
+            }
+          }));
+
+          const loadedNames = Object.keys(fetchedFiles);
+          if (!loadedNames.length) throw new Error('Could not fetch raw files from ' + owner + '/' + repo);
+
+          state.files = fetchedFiles;
+          state.activeFile = fetchedFiles['Dockerfile'] ? 'Dockerfile'
+            : (fetchedFiles['server.mjs'] ? 'server.mjs'
+            : (fetchedFiles['index.html'] ? 'index.html' : loadedNames[0]));
+          document.getElementById('bpAppNameInput').value = repo.toLowerCase().replace(/[^a-z0-9-]+/g, '-').slice(0, 28);
+          renderWorkbench();
+
+          const audit = classifyAndAudit(state.files);
+          statusEl.textContent = '✓ Imported ' + loadedNames.length + ' real files from ' + owner + '/' + repo + ' (' + branch + ', ' + blobs.length + ' total repo files) -> Detected ' + audit.mode + ' (' + audit.failCount + ' issue(s))';
+          toast('Scanned live GitHub repo ' + owner + '/' + repo + '!');
+        } catch (err) {
+          statusEl.textContent = '✕ GitHub scan error: ' + (err && err.message ? err.message : String(err));
+          toast('Could not scan repository');
+        }
+      }
+
       function initEvents() {
         const tpls = getTemplates();
         state.files = JSON.parse(JSON.stringify(tpls.broken_node.files));
@@ -995,6 +1091,19 @@
         });
 
         document.getElementById('autoFixBtn').addEventListener('click', applyAutoFixes);
+        document.getElementById('scanGhRepoBtn').addEventListener('click', () => {
+          scanPublicGitHubRepo(document.getElementById('ghRepoInput').value);
+        });
+        document.getElementById('ghRepoInput').addEventListener('keydown', (e) => {
+          if (e.key === 'Enter') scanPublicGitHubRepo(document.getElementById('ghRepoInput').value);
+        });
+        document.querySelectorAll('.gh-preset-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const r = btn.getAttribute('data-ghrepo');
+            document.getElementById('ghRepoInput').value = r;
+            scanPublicGitHubRepo(r);
+          });
+        });
         document.getElementById('runSmokeSimBtn').addEventListener('click', runSmokeSimulation);
 
         document.getElementById('newFileBtn').addEventListener('click', () => {

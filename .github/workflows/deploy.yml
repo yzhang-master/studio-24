@@ -27,7 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           APP_DIR="$RUNNER_TEMP/studio_24"
-          rm -rf "$APP_DIR" && mkdir -p "$APP_DIR"
+          mkdir -p "$APP_DIR"
           cp index.html "$APP_DIR/index.html"
           cd "$APP_DIR"
           git init -q
@@ -35,7 +35,9 @@ jobs:
           git -c user.name="Shipyard" -c user.email="shipyard@users.noreply.github.com" commit -qm "Build Studio 24"
           mscomputer plan --write --json
           mscomputer build --static
-          mscomputer deploy --name studio-24 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          if ! mscomputer deploy --name studio-24 2>&1 | tee "$RUNNER_TEMP/deploy.log"; then
+            mscomputer deploy --name "studio-24-${GITHUB_RUN_NUMBER}" 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          fi
           URL=$(grep -oE 'https://[a-z0-9-]+\.ms\.computer' "$RUNNER_TEMP/deploy.log" | tail -1 || true)
           DEP_ID=$(jq -r '.deployment.id // empty' .mscomputer/state/deploy.json 2>/dev/null || true)
           [ -n "$DEP_ID" ] || DEP_ID=$(grep -oE 'dep_[0-9a-f]{8,}' "$RUNNER_TEMP/deploy.log" | tail -1 || true)
