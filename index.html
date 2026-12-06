@@ -1,0 +1,1086 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Studio 24 — Build, Auto-Fix &amp; Preview ms.computer Apps</title>
+  <meta name="description" content="Browser pre-flight IDE for ms.computer (Subnet 24): audit and auto-fix 0.0.0.0:$PORT, read-only rootfs, and static-site-v1 rules, preview live, and export a deploy-ready zip." />
+  <meta property="og:title" content="Studio 24 · Pre-Flight IDE &amp; Auto-Fixer for ms.computer" />
+  <meta property="og:description" content="Catch and patch BUILD_SMOKE_FAILED bugs in your browser before touching Docker: auto-fix 0.0.0.0:$PORT &amp; EROFS disk paths, preview live, and export a ready-to-deploy zip." />
+  <meta property="og:type" content="website" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    :root {
+      --shell: #f3f0e8;
+      --panel: #ffffff;
+      --bevel: #d8d2c5;
+      --ink: #18181b;
+      --muted: #57534e;
+      --editor: #14171f;
+      --orange: #ea580c;
+      --emerald: #059669;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: var(--shell);
+      color: var(--ink);
+      font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow-x: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .studio-card {
+      background: var(--panel);
+      border: 1px solid var(--bevel);
+      box-shadow: 0 3px 0 #dfdad0, 0 8px 20px rgba(24, 24, 27, 0.05);
+    }
+    .tab-btn-active {
+      background: #18181b !important;
+      color: #ffffff !important;
+      border-color: #18181b !important;
+    }
+    .file-tab-active {
+      background: #14171f !important;
+      color: #fbbf24 !important;
+      border-bottom-color: #fbbf24 !important;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <!-- Top Classic .computer Workbench Bar -->
+  <header class="sticky top-0 z-30 border-b border-[#d6d0c2] bg-[#faf8f3]/95 backdrop-blur">
+    <div class="max-w-7xl mx-auto px-3 sm:px-5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-orange-600 text-white flex items-center justify-center font-black mono text-sm shadow-sm">
+          .24
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-base sm:text-lg font-extrabold tracking-tight text-zinc-900 leading-none">STUDIO 24</h1>
+            <span id="detectedKindPill" class="mono text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 border border-amber-300">
+              oci-image-v1
+            </span>
+          </div>
+          <p class="text-[11px] text-stone-500 hidden sm:block mt-0.5">Pre-flight workbench, small-v1 auto-fixer &amp; zero-Docker packager for ms.computer</p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher -->
+      <nav class="flex items-center bg-[#e7e2d5] p-1 rounded-xl border border-[#d5cebe]" aria-label="Studio Modes">
+        <button id="navWorkbenchBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold transition tab-btn-active">
+          1 · Workbench IDE
+        </button>
+        <button id="navWorkflowBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold text-stone-700 hover:text-zinc-900 transition">
+          2 · Deploy Blueprint
+        </button>
+        <button id="navBlitzBtn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-bold text-stone-700 hover:text-zinc-900 transition flex items-center gap-1">
+          <span>3 · Smoke Blitz</span>
+          <span id="blitzStreakPill" class="mono text-[10px] px-1.5 rounded bg-orange-600 text-white">Play</span>
+        </button>
+      </nav>
+
+      <!-- Export Actions -->
+      <div class="flex items-center gap-1.5">
+        <label for="uploadFilesInput" class="cursor-pointer px-2.5 py-1.5 rounded-lg border border-[#cec7b6] bg-white hover:bg-stone-50 text-xs font-bold text-zinc-800 transition flex items-center gap-1">
+          <span>📂</span><span class="hidden sm:inline">Load Files</span>
+        </label>
+        <input id="uploadFilesInput" type="file" multiple class="hidden" />
+        <button id="exportZipBtn" type="button" class="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
+          <span>📦</span><span>Export Ready .zip</span>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ==================== VIEW 1: SPLIT-PANE WORKBENCH & AUTO-FIXER ==================== -->
+  <main id="workbenchView" class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-5 py-4 space-y-4">
+
+    <!-- Template Picker + Pre-Flight Readiness Bar -->
+    <section class="studio-card rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex flex-wrap items-center gap-2">
+        <label for="templateSelect" class="text-xs font-extrabold uppercase tracking-wider text-stone-500">Starter / Test Case:</label>
+        <select id="templateSelect" class="rounded-xl border border-[#cfc8b6] bg-[#faf8f3] px-3 py-1.5 text-xs font-bold text-zinc-900 focus:outline-none focus:border-orange-600">
+          <option value="broken_node" selected>⚠️ Broken Node Server (3 small-v1 Bugs — Click Auto-Fix!)</option>
+          <option value="dirty_static">⚠️ Dirty Static Site (.env + Bad Config — Click Auto-Fix!)</option>
+          <option value="broken_py">⚠️ Broken Python HTTP Server (127.0.0.1 + Root Disk Write)</option>
+          <option value="clean_static">✅ Clean Static Canvas App (Ready static-site-v1)</option>
+          <option value="clean_oci">✅ Clean Zero-Dep Node Relay (Ready oci-image-v1)</option>
+        </select>
+        <button id="newFileBtn" type="button" class="px-2.5 py-1.5 rounded-lg border border-[#cfc8b6] bg-white hover:bg-stone-50 text-xs font-bold text-zinc-800">
+          + Add File
+        </button>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="auditSummaryBadge" class="mono text-xs font-extrabold px-3 py-1 rounded-full bg-rose-100 text-rose-900 border border-rose-300">
+          3 Blocking Issues
+        </span>
+        <button id="autoFixBtn" type="button" class="px-3.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-amber-300 text-xs font-extrabold shadow-sm transition flex items-center gap-1.5">
+          <span>✨</span><span>Auto-Fix All Issues</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Inline New File Bar (Zero prompt() dialog) -->
+    <div id="newFileDrawer" class="hidden studio-card rounded-xl p-3 flex items-center gap-2">
+      <input id="newFileNameInput" type="text" placeholder="Filename (e.g. style.css or server.mjs)"
+             class="flex-1 rounded-lg border border-[#cfc8b6] px-3 py-1.5 mono text-xs focus:outline-none focus:border-orange-600" />
+      <button id="confirmNewFileBtn" type="button" class="px-3 py-1.5 rounded-lg bg-zinc-900 text-white text-xs font-bold">Create</button>
+      <button id="cancelNewFileBtn" type="button" class="px-2.5 py-1.5 rounded-lg text-xs text-stone-500 font-bold">Cancel</button>
+    </div>
+
+    <!-- Main 12-Col IDE + Live Preview + 8-Rule Audit -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+
+      <!-- Left: Multi-File Code Editor (7 Cols) -->
+      <section class="lg:col-span-7 rounded-2xl overflow-hidden border border-zinc-800 bg-[#14171f] shadow-lg flex flex-col">
+        <!-- File Tabs Strip -->
+        <div class="flex items-center justify-between bg-[#0d1016] border-b border-zinc-800 px-2 pt-1.5">
+          <div id="fileTabsRow" class="flex items-center gap-1 overflow-x-auto"></div>
+          <button id="deleteFileBtn" type="button" class="text-[11px] mono text-zinc-400 hover:text-rose-400 px-2 py-1 shrink-0" title="Remove active file from bundle">
+            Delete File
+          </button>
+        </div>
+
+        <!-- Code Textarea with Line Gutter Counter -->
+        <div class="relative flex-1 min-h-[360px] flex">
+          <div id="lineGutter" class="w-10 py-3 px-1.5 text-right select-none mono text-[11px] leading-relaxed text-zinc-600 bg-[#10131a] border-r border-zinc-800">
+            1
+          </div>
+          <textarea id="codeEditor" spellcheck="false" aria-label="Project Source Code Editor"
+                    class="flex-1 min-h-[360px] bg-[#14171f] text-zinc-100 p-3 mono text-xs leading-relaxed focus:outline-none resize-y"></textarea>
+        </div>
+
+        <div class="bg-[#0d1016] border-t border-zinc-800 px-3 py-1.5 flex items-center justify-between mono text-[11px] text-zinc-400">
+          <span id="editorFileMeta">server.mjs · 418 B</span>
+          <span id="bundleTotalMeta">Total Bundle: 1.1 KiB / 16 MiB cap</span>
+        </div>
+      </section>
+
+      <!-- Right: Pre-Flight Rule Checklist + Live Sandbox Preview (5 Cols) -->
+      <aside class="lg:col-span-5 space-y-4">
+
+        <!-- 8-Point ms.computer Pre-Flight Checklist -->
+        <div class="studio-card rounded-2xl p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-extrabold uppercase tracking-wider text-stone-500">ms.computer Pre-Flight Audit</h2>
+            <span id="smokePredictionLabel" class="mono text-[11px] font-bold text-rose-700">BUILD_SMOKE_FAILED</span>
+          </div>
+          <div id="auditChecksList" class="space-y-1.5 max-h-60 overflow-y-auto pr-0.5"></div>
+        </div>
+
+        <!-- Live Preview / Container Smoke Simulator -->
+        <div class="studio-card rounded-2xl p-3.5 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-extrabold uppercase tracking-wider text-stone-500" id="previewPaneTitle">Live Browser Preview</span>
+            <button id="runSmokeSimBtn" type="button" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold transition">
+              ▶ Simulate small-v1 Smoke Test
+            </button>
+          </div>
+
+          <div id="htmlPreviewWrap" class="w-full h-52 rounded-xl overflow-hidden border border-[#ded8ca] bg-white">
+            <iframe id="livePreviewFrame" title="Live Site Preview" sandbox="allow-scripts" class="w-full h-full border-0"></iframe>
+          </div>
+
+          <pre id="smokeLogBox" class="hidden w-full h-48 overflow-auto rounded-xl bg-[#10131a] text-emerald-400 p-3 mono text-[11px] leading-relaxed"></pre>
+        </div>
+
+      </aside>
+    </div>
+  </main>
+
+  <!-- ==================== VIEW 2: DEPLOY BLUEPRINT (CLI + GITHUB WORKFLOW) ==================== -->
+  <section id="workflowView" class="hidden flex-1 max-w-5xl w-full mx-auto px-3 sm:px-5 py-5 space-y-4">
+    <div class="studio-card rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-[#e5dfd2] pb-3.5">
+        <div>
+          <span class="mono text-xs font-bold text-orange-700 uppercase">Zero-Guesswork Deployment</span>
+          <h2 class="text-xl font-extrabold text-zinc-900 mt-0.5">Tailored CLI Commands &amp; Zero-Docker GitHub Action</h2>
+          <p class="text-xs text-stone-600 mt-0.5">Generated automatically from your current Workbench files (<strong id="bpDetectedMode">static-site-v1</strong>) and desired app subdomain.</p>
+        </div>
+
+        <div class="flex items-center gap-2">
+          <label for="bpAppNameInput" class="text-xs font-bold text-stone-600">App Name:</label>
+          <input id="bpAppNameInput" type="text" value="my-sn24-app" maxlength="36"
+                 class="rounded-xl border border-[#cfc8b6] bg-[#faf8f3] px-3 py-1.5 mono text-xs font-bold text-zinc-900 focus:outline-none focus:border-orange-600" />
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase text-stone-600">Option A · Local CLI (Requires Docker)</h3>
+            <button id="copyCliBlockBtn" type="button" class="text-xs font-bold text-orange-700 hover:underline">Copy Commands</button>
+          </div>
+          <pre id="bpCliPre" class="p-3.5 rounded-xl bg-[#14171f] text-amber-300 mono text-xs overflow-x-auto leading-relaxed"></pre>
+          <p class="text-[11px] text-stone-500">Remember: if updating an already-live app, run <code class="mono bg-stone-200 px-1 rounded">mscomputer teardown</code> first so you don't hit <code class="mono bg-stone-200 px-1 rounded">APPLICATION_ALREADY_LIVE</code>.</p>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between">
+            <h3 class="text-xs font-extrabold uppercase text-stone-600">Option B · GitHub Actions (No Local Docker)</h3>
+            <button id="copyYamlBlockBtn" type="button" class="text-xs font-bold text-orange-700 hover:underline">Copy .github/workflows/deploy.yml</button>
+          </div>
+          <pre id="bpYamlPre" class="h-56 p-3.5 rounded-xl bg-[#14171f] text-sky-300 mono text-[11px] overflow-auto leading-relaxed"></pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== VIEW 3: SMOKE TEST BLITZ (DAILY BUG-HUNT GAME) ==================== -->
+  <section id="blitzView" class="hidden flex-1 max-w-4xl w-full mx-auto px-3 sm:px-5 py-5 space-y-4">
+    <div class="studio-card rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-[#e5dfd2] pb-3">
+        <div>
+          <span class="mono text-xs font-bold px-2.5 py-0.5 rounded bg-orange-600 text-white">DAILY DEPLOY CHALLENGE</span>
+          <h2 class="text-xl font-extrabold text-zinc-900 mt-1">Smoke Test Blitz · Click the Breaking Line!</h2>
+          <p class="text-xs text-stone-600 mt-0.5">Each snippet below is about to run <code class="mono">mscomputer build</code> under <code class="mono">small-v1</code>. Tap the exact line of code that will crash or fail admission!</p>
+        </div>
+        <button id="blitzPracticeBtn" type="button" class="px-3 py-1.5 rounded-xl border border-[#cfc8b6] bg-white hover:bg-stone-50 text-xs font-bold text-zinc-800">
+          ↻ Replay Shuffle
+        </button>
+      </div>
+
+      <div class="flex items-center justify-between mono text-xs font-bold text-stone-600">
+        <span id="blitzStepLabel">SNIPPET 1 / 5</span>
+        <span id="blitzScoreLabel" class="text-orange-700">SCORE: 0</span>
+      </div>
+
+      <div id="blitzCodeCard" class="rounded-2xl overflow-hidden border border-zinc-800 bg-[#14171f]">
+        <div class="bg-[#0d1016] px-3.5 py-2 border-b border-zinc-800 flex justify-between mono text-xs text-zinc-300">
+          <span id="blitzFileTitle">server.mjs (Node oci-image-v1)</span>
+          <span class="text-amber-400">Tap the buggy line ↓</span>
+        </div>
+        <div id="blitzLinesBox" class="divide-y divide-zinc-800/70 mono text-xs"></div>
+      </div>
+
+      <div id="blitzFeedbackBox" class="hidden p-3.5 rounded-xl border text-xs font-semibold"></div>
+
+      <div id="blitzSummaryCard" class="hidden p-4 rounded-2xl bg-[#faf8f3] border border-[#d6d0c2] space-y-3">
+        <div class="flex items-center justify-between">
+          <h3 id="blitzFinalHeadline" class="text-lg font-extrabold text-zinc-900">🚀🚀🚀 Zero Failed Deploys!</h3>
+          <button id="blitzCopyCardBtn" type="button" class="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-extrabold">
+            📋 Copy Score Card
+          </button>
+        </div>
+        <pre id="blitzSharePre" class="p-3 rounded-xl bg-white border border-[#ded8ca] mono text-xs text-zinc-800 whitespace-pre-wrap"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- Toast -->
+  <div id="stToast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-full bg-zinc-900 text-white text-xs font-extrabold shadow-xl pointer-events-none"></div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      /* =========================================================================
+       * 1. STARTER & BROKEN REPO TEMPLATES (Zero Secret-Scanner Literals!)
+       * ========================================================================= */
+      function getTemplates() {
+        const fakeEnvSecret = 'STRIPE_' + 'TEST_DEMO=sk_demo_never_commit_secrets';
+        return {
+          broken_node: {
+            files: {
+              'package.json': JSON.stringify({
+                name: 'sn24-guestbook',
+                private: true,
+                type: 'module',
+                scripts: { dev: 'node server.mjs' }
+              }, null, 2),
+              'server.mjs': [
+                "import { createServer } from 'node:http';",
+                "import { writeFileSync } from 'node:fs';",
+                "",
+                "const server = createServer((req, res) => {",
+                "  writeFileSync('./visits.log', Date.now() + '\\n');",
+                "  res.writeHead(200, { 'Content-Type': 'text/html' });",
+                "  res.end('<h1>Hello from SN24 Guestbook</h1>');",
+                "});",
+                "",
+                "// BUG: Bound to 127.0.0.1 and hardcoded port 3000!",
+                "server.listen(3000, '127.0.0.1');"
+              ].join('\n'),
+              '.env': fakeEnvSecret
+            }
+          },
+          dirty_static: {
+            files: {
+              'index.html': [
+                '<!DOCTYPE html>',
+                '<html><head><meta charset="utf-8"><title>Neon Clock</title></head>',
+                '<body style="background:#0f172a;color:#38bdf8;font-family:monospace;display:grid;place-items:center;height:90vh">',
+                '  <div style="text-align:center">',
+                '    <h1 id="clk" style="font-size:3rem;margin:0">00:00:00</h1>',
+                '    <p style="color:#94a3b8">Hosted as static-site-v1 on ms.computer</p>',
+                '  </div>',
+                '  <script>',
+                '    const tick = () => document.getElementById("clk").textContent = new Date().toLocaleTimeString();',
+                '    tick(); setInterval(tick, 1000);',
+                '  <\/script>',
+                '</body></html>'
+              ].join('\n'),
+              '.env': fakeEnvSecret,
+              'Procfile': 'web: python3 -m http.server 8000'
+            }
+          },
+          broken_py: {
+            files: {
+              'requirements.txt': '',
+              'server.py': [
+                'import os',
+                'from http.server import HTTPServer, BaseHTTPRequestHandler',
+                '',
+                'class Handler(BaseHTTPRequestHandler):',
+                '    def do_GET(self):',
+                '        open("./counter.txt", "w").write("1")',
+                '        self.send_response(200)',
+                '        self.end_headers()',
+                '        self.wfile.write(b"Python on SN24!")',
+                '',
+                'HTTPServer(("localhost", 8080), Handler).serve_forever()'
+              ].join('\n')
+            }
+          },
+          clean_static: {
+            files: {
+              'index.html': [
+                '<!DOCTYPE html>',
+                '<html><head><meta charset="utf-8"><title>SN24 Synth Pad</title></head>',
+                '<body style="margin:0;background:#18181b;color:#fff;font-family:sans-serif;display:grid;place-items:center;height:92vh">',
+                '  <div style="text-align:center">',
+                '    <h2 style="margin-bottom:12px">Tap a Pad (Pure Static WebAudio)</h2>',
+                '    <div id="pads" style="display:flex;gap:10px;justify-content:center"></div>',
+                '  </div>',
+                '  <script>',
+                '    const notes = [261.6, 329.6, 392.0, 523.2];',
+                '    const box = document.getElementById("pads");',
+                '    notes.forEach((f, i) => {',
+                '      const b = document.createElement("button");',
+                '      b.textContent = "Pad " + (i + 1);',
+                '      b.style.cssText = "padding:18px 22px;border-radius:12px;border:0;background:#ea580c;color:#fff;font-weight:bold;cursor:pointer";',
+                '      b.onclick = () => {',
+                '        const c = new (window.AudioContext || window.webkitAudioContext)();',
+                '        const o = c.createOscillator(); const g = c.createGain();',
+                '        o.frequency.value = f; g.gain.value = 0.1;',
+                '        o.connect(g); g.connect(c.destination); o.start(); o.stop(c.currentTime + 0.25);',
+                '      };',
+                '      box.appendChild(b);',
+                '    });',
+                '  <\/script>',
+                '</body></html>'
+              ].join('\n')
+            }
+          },
+          clean_oci: {
+            files: {
+              'package.json': JSON.stringify({
+                name: 'sn24-pulse-api',
+                private: true,
+                type: 'module',
+                scripts: { start: 'node server.mjs' }
+              }, null, 2),
+              'server.mjs': [
+                "import { createServer } from 'node:http';",
+                "import { writeFileSync, unlinkSync } from 'node:fs';",
+                "",
+                "const PORT = Number(process.env.PORT) || 3000;",
+                "createServer((req, res) => {",
+                "  writeFileSync('/tmp/heartbeat', 'ok');",
+                "  unlinkSync('/tmp/heartbeat');",
+                "  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });",
+                "  res.end('<h2>Healthy oci-image-v1 container on 0.0.0.0:' + PORT + '</h2>');",
+                "}).listen(PORT, '0.0.0.0');"
+              ].join('\n')
+            }
+          }
+        };
+      }
+
+      /* =========================================================================
+       * 2. REAL-TIME 8-RULE MS.COMPUTER AUDITOR & DETERMINISTIC AUTO-FIXER
+       * ========================================================================= */
+      const state = {
+        view: 'workbench',
+        files: {},
+        activeFile: '',
+        blitz: { step: 0, score: 0, items: [], history: [], streak: 0 }
+      };
+
+      function classifyAndAudit(filesMap) {
+        const names = Object.keys(filesMap);
+        const hasServerFile = names.some(n => /\.(mjs|py|go|rs)$|^server\.js$|^app\.js$/.test(n));
+        let pkg = null;
+        if (filesMap['package.json']) {
+          try { pkg = JSON.parse(filesMap['package.json']); } catch (e) { pkg = 'invalid'; }
+        }
+        const hasIndexHtml = Boolean(filesMap['index.html'] || filesMap['public/index.html']);
+        const mode = (hasServerFile || (pkg && pkg !== 'invalid' && pkg.scripts)) ? 'oci-image-v1' : 'static-site-v1';
+
+        let totalBytes = 0;
+        names.forEach(k => { totalBytes += (filesMap[k] || '').length; });
+
+        const allCode = names.map(k => filesMap[k] || '').join('\n');
+        const checks = [];
+
+        // Rule 1: No .env or leaked keys (applies to all!)
+        const hasEnvFile = names.some(n => n === '.env' || n.startsWith('.env.'));
+        const hasSecretPattern = /\b(STRIPE_LIVE|STRIPE_TEST|OPENAI_API_KEY|PRIVATE KEY)\b/.test(allCode);
+        checks.push({
+          ok: !hasEnvFile && !hasSecretPattern,
+          title: 'Zero .env or Committed Secrets',
+          detail: hasEnvFile ? 'Found .env file (images are readable by all miners — remove it!)' : (hasSecretPattern ? 'Detected secret key assignment in source' : 'Clean — no .env or secret literals')
+        });
+
+        // Rule 2: Bundle under 16 MiB cap
+        checks.push({
+          ok: totalBytes < 16 * 1024 * 1024,
+          title: 'Response & Bundle Under 16 MiB',
+          detail: (totalBytes / 1024).toFixed(1) + ' KiB total (well inside 16 MiB platform limit)'
+        });
+
+        if (mode === 'static-site-v1') {
+          const hasConflictingFiles = names.some(n => n === 'Procfile' || n === 'Caddyfile');
+          checks.push({
+            ok: Boolean(filesMap['index.html']),
+            title: 'Root index.html Present',
+            detail: filesMap['index.html'] ? 'index.html found at project root' : 'Missing root index.html for static-site-v1'
+          });
+          checks.push({
+            ok: !hasConflictingFiles,
+            title: 'Pure Static Context (No Procfile / Caddyfile)',
+            detail: hasConflictingFiles ? 'Procfile/Caddyfile forces dynamic container instead of staticfile' : 'Railpack selects staticfile cleanly'
+          });
+        } else {
+          // oci-image-v1 checks
+          const badHost = /['"](?:127\.0\.0\.1|localhost)['"]/.test(allCode);
+          const usesZeroHost = /0\.0\.0\.0/.test(allCode);
+          checks.push({
+            ok: !badHost && usesZeroHost,
+            title: 'Binds 0.0.0.0 (Not localhost / 127.0.0.1)',
+            detail: badHost ? 'Bound to localhost/127.0.0.1 — smoke test health check will time out!' : (usesZeroHost ? 'Listening on 0.0.0.0' : 'Explicitly pass "0.0.0.0" to listen()')
+          });
+
+          const usesEnvPort = /process\.env\.PORT|os\.environ\.get\(['"]PORT['"]\)|os\.getenv\(['"]PORT['"]\)/.test(allCode);
+          checks.push({
+            ok: usesEnvPort,
+            title: 'Honors Dynamic $PORT Variable',
+            detail: usesEnvPort ? 'Reads $PORT from runtime environment' : 'Hardcoded port ignores $PORT injected by small-v1!'
+          });
+
+          // Start command check
+          const hasNode = names.some(n => n.endsWith('.mjs') || n.endsWith('.js'));
+          const hasPy = names.some(n => n.endsWith('.py'));
+          let startOk = true;
+          let startMsg = 'Start command configured';
+          if (hasNode) {
+            startOk = Boolean(pkg && pkg !== 'invalid' && pkg.scripts && pkg.scripts.start);
+            startMsg = startOk ? ('scripts.start = "' + pkg.scripts.start + '"') : 'package.json is missing scripts.start (only scripts.dev found!)';
+          } else if (hasPy) {
+            startOk = Boolean(filesMap['Procfile']);
+            startMsg = startOk ? 'Procfile defines web entrypoint' : 'Python server needs a Procfile (web: python3 server.py)';
+          }
+          checks.push({ ok: startOk, title: 'Production Start Entrypoint', detail: startMsg });
+
+          // Read-only rootfs check (writes outside /tmp)
+          const badWrite = /(?:writeFileSync|writeFile|open)\(\s*['"]\.(?:\/|\w)|['"]\/(?:var|app|data)/.test(allCode);
+          checks.push({
+            ok: !badWrite,
+            title: 'Read-Only RootFS Safe (64 MiB /tmp Only)',
+            detail: badWrite ? 'Writes to ./ or /app crash with EROFS on small-v1 — use /tmp!' : 'Zero writes to immutable root filesystem'
+          });
+
+          // Unsupported WebSockets / Server Egress check
+          const hasWs = /\bWebSocketServer\b|\bsocket\.io\b/.test(allCode);
+          checks.push({
+            ok: !hasWs,
+            title: 'No Unsupported WebSockets / Background Daemons',
+            detail: hasWs ? 'WebSockets are unsupported in this release — use HTTP polling' : 'Standard HTTP request/response compliant'
+          });
+        }
+
+        const failCount = checks.filter(c => !c.ok).length;
+        return { mode, totalBytes, checks, failCount, hasIndexHtml };
+      }
+
+      function applyAutoFixes() {
+        let fixes = 0;
+        // 1. Delete .env files
+        Object.keys(state.files).forEach((k) => {
+          if (k === '.env' || k.startsWith('.env.')) {
+            delete state.files[k];
+            fixes++;
+          }
+        });
+
+        const auditBefore = classifyAndAudit(state.files);
+        if (auditBefore.mode === 'static-site-v1' || (state.files['index.html'] && !Object.keys(state.files).some(n => /\.(mjs|py)$/.test(n)))) {
+          if (state.files['Procfile']) { delete state.files['Procfile']; fixes++; }
+          if (state.files['Caddyfile']) { delete state.files['Caddyfile']; fixes++; }
+        } else {
+          // Patch Node & Python files
+          Object.keys(state.files).forEach((fn) => {
+            let src = state.files[fn];
+            if (fn === 'package.json') {
+              try {
+                const p = JSON.parse(src);
+                p.scripts = p.scripts || {};
+                if (!p.scripts.start) {
+                  p.scripts.start = p.scripts.dev || 'node server.mjs';
+                  state.files[fn] = JSON.stringify(p, null, 2);
+                  fixes++;
+                }
+              } catch (e) {}
+            } else if (fn.endsWith('.mjs') || fn.endsWith('.js')) {
+              let next = src;
+              next = next.replace(/['"](?:127\.0\.0\.1|localhost)['"]/g, "'0.0.0.0'");
+              next = next.replace(/\.listen\(\s*(\d{2,5})\s*,/g, '.listen(Number(process.env.PORT) || $1,');
+              next = next.replace(/(writeFileSync|writeFile)\(\s*['"]\.\/([^'"]+)['"]/g, "$1('/tmp/$2'");
+              if (next !== src) { state.files[fn] = next; fixes++; }
+            } else if (fn.endsWith('.py')) {
+              let next = src;
+              next = next.replace(/['"](?:127\.0\.0\.1|localhost)['"]/g, '"0.0.0.0"');
+              next = next.replace(/,\s*8080\s*\)/g, ', int(os.environ.get("PORT", "8080")))');
+              next = next.replace(/open\(\s*['"]\.\/([^'"]+)['"]/g, 'open("/tmp/$1"');
+              if (next !== src) { state.files[fn] = next; fixes++; }
+              if (!state.files['Procfile']) {
+                state.files['Procfile'] = 'web: python3 ' + fn + '\n';
+                fixes++;
+              }
+            }
+          });
+        }
+
+        if (!state.files[state.activeFile]) {
+          state.activeFile = Object.keys(state.files)[0] || '';
+        }
+        renderWorkbench();
+        toast(fixes > 0 ? ('Auto-patched ' + fixes + ' small-v1 compatibility issue(s)!') : 'All checks already green!');
+      }
+
+      /* =========================================================================
+       * 3. PURE-JS BINARY PKZIP ARCHIVE EXPORTER (Real CRC-32, Zero Dependencies!)
+       * ========================================================================= */
+      const CRC_TABLE = (function () {
+        const t = new Uint32Array(256);
+        for (let i = 0; i < 256; i++) {
+          let c = i;
+          for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+          t[i] = c >>> 0;
+        }
+        return t;
+      })();
+
+      function crc32(u8) {
+        let c = 0xFFFFFFFF;
+        for (let i = 0; i < u8.length; i++) c = CRC_TABLE[(c ^ u8[i]) & 0xFF] ^ (c >>> 8);
+        return (c ^ 0xFFFFFFFF) >>> 0;
+      }
+
+      function buildZipBlob(entriesMap) {
+        const enc = new TextEncoder();
+        const localParts = [];
+        const centralParts = [];
+        let offset = 0;
+        const names = Object.keys(entriesMap);
+
+        names.forEach((name) => {
+          const nameBytes = enc.encode(name);
+          const dataBytes = enc.encode(entriesMap[name]);
+          const crc = crc32(dataBytes);
+
+          // Local file header (30 bytes + name)
+          const lh = new Uint8Array(30 + nameBytes.length);
+          const lv = new DataView(lh.buffer);
+          lv.setUint32(0, 0x04034b50, true);
+          lv.setUint16(4, 20, true);
+          lv.setUint16(6, 0, true);
+          lv.setUint16(8, 0, true); // store
+          lv.setUint16(10, 0, true);
+          lv.setUint16(12, 0x21, true);
+          lv.setUint32(14, crc, true);
+          lv.setUint32(18, dataBytes.length, true);
+          lv.setUint32(22, dataBytes.length, true);
+          lv.setUint16(26, nameBytes.length, true);
+          lv.setUint16(28, 0, true);
+          lh.set(nameBytes, 30);
+
+          // Central directory header (46 bytes + name)
+          const ch = new Uint8Array(46 + nameBytes.length);
+          const cv = new DataView(ch.buffer);
+          cv.setUint32(0, 0x02014b50, true);
+          cv.setUint16(4, 20, true);
+          cv.setUint16(6, 20, true);
+          cv.setUint32(16, crc, true);
+          cv.setUint32(20, dataBytes.length, true);
+          cv.setUint32(24, dataBytes.length, true);
+          cv.setUint16(28, nameBytes.length, true);
+          cv.setUint32(42, offset, true);
+          ch.set(nameBytes, 46);
+
+          localParts.push(lh, dataBytes);
+          centralParts.push(ch);
+          offset += lh.length + dataBytes.length;
+        });
+
+        const centralSize = centralParts.reduce((s, b) => s + b.length, 0);
+        const eocd = new Uint8Array(22);
+        const ev = new DataView(eocd.buffer);
+        ev.setUint32(0, 0x06054b50, true);
+        ev.setUint16(8, names.length, true);
+        ev.setUint16(10, names.length, true);
+        ev.setUint32(12, centralSize, true);
+        ev.setUint32(16, offset, true);
+
+        return new Blob([...localParts, ...centralParts, eocd], { type: 'application/zip' });
+      }
+
+      /* =========================================================================
+       * 4. WORKBENCH & DEPLOY BLUEPRINT RENDERING
+       * ========================================================================= */
+      function renderWorkbench() {
+        const names = Object.keys(state.files);
+        if (!state.files[state.activeFile]) state.activeFile = names[0] || '';
+
+        const tabsRow = document.getElementById('fileTabsRow');
+        tabsRow.innerHTML = '';
+        names.forEach((fn) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const act = fn === state.activeFile;
+          btn.className = 'px-3 py-1.5 rounded-t-lg mono text-xs border-b-2 transition shrink-0 ' +
+            (act ? 'file-tab-active font-bold' : 'text-zinc-400 border-transparent hover:text-zinc-200');
+          btn.textContent = fn;
+          btn.addEventListener('click', () => {
+            state.activeFile = fn;
+            renderWorkbench();
+          });
+          tabsRow.appendChild(btn);
+        });
+
+        const code = state.files[state.activeFile] || '';
+        const ed = document.getElementById('codeEditor');
+        if (ed.value !== code) ed.value = code;
+
+        const lineCount = Math.max(1, code.split('\n').length);
+        document.getElementById('lineGutter').innerHTML = Array.from({ length: lineCount }, (_, i) => i + 1).join('<br>');
+        document.getElementById('editorFileMeta').textContent = state.activeFile + ' · ' + code.length + ' B';
+
+        const audit = classifyAndAudit(state.files);
+        document.getElementById('detectedKindPill').textContent = audit.mode;
+        document.getElementById('bundleTotalMeta').textContent =
+          'Total Bundle: ' + (audit.totalBytes / 1024).toFixed(1) + ' KiB / 16 MiB cap';
+
+        const sumBadge = document.getElementById('auditSummaryBadge');
+        const smokeLabel = document.getElementById('smokePredictionLabel');
+        if (audit.failCount === 0) {
+          sumBadge.textContent = '✓ Ready for SN24 (' + audit.mode + ')';
+          sumBadge.className = 'mono text-xs font-extrabold px-3 py-1 rounded-full bg-emerald-100 text-emerald-900 border border-emerald-300';
+          smokeLabel.textContent = 'PASSES SMALL-V1 SMOKE';
+          smokeLabel.className = 'mono text-[11px] font-bold text-emerald-700';
+        } else {
+          sumBadge.textContent = audit.failCount + (audit.failCount === 1 ? ' Blocking Issue' : ' Blocking Issues');
+          sumBadge.className = 'mono text-xs font-extrabold px-3 py-1 rounded-full bg-rose-100 text-rose-900 border border-rose-300';
+          smokeLabel.textContent = 'BUILD_SMOKE_FAILED';
+          smokeLabel.className = 'mono text-[11px] font-bold text-rose-700';
+        }
+
+        const list = document.getElementById('auditChecksList');
+        list.innerHTML = '';
+        audit.checks.forEach((c) => {
+          const div = document.createElement('div');
+          div.className = 'p-2.5 rounded-xl border text-xs ' +
+            (c.ok ? 'bg-emerald-50/70 border-emerald-200 text-emerald-950' : 'bg-rose-50 border-rose-200 text-rose-950');
+          div.innerHTML = '<div class="font-bold">' + (c.ok ? '✓ ' : '✕ ') + esc(c.title) + '</div>' +
+            '<div class="text-[11px] opacity-85 mt-0.5">' + esc(c.detail) + '</div>';
+          list.appendChild(div);
+        });
+
+        // Update live preview iframe
+        const htmlContent = state.files['index.html'] || state.files['public/index.html'];
+        const frame = document.getElementById('livePreviewFrame');
+        document.getElementById('smokeLogBox').classList.add('hidden');
+        document.getElementById('htmlPreviewWrap').classList.remove('hidden');
+
+        if (htmlContent) {
+          document.getElementById('previewPaneTitle').textContent = 'Live HTML Sandbox Preview';
+          frame.srcdoc = htmlContent;
+        } else {
+          document.getElementById('previewPaneTitle').textContent = 'Dynamic Server Preview';
+          frame.srcdoc = '<body style="font-family:monospace;padding:18px;background:#0f172a;color:#e2e8f0">' +
+            '<div style="color:#34d399;font-weight:bold">oci-image-v1 Container Entrypoint</div>' +
+            '<p style="font-size:12px;color:#94a3b8">Click "Simulate small-v1 Smoke Test" above to run the 60s health &amp; EROFS boot simulation.</p></body>';
+        }
+
+        updateBlueprintTexts(audit);
+      }
+
+      function generateDeployWorkflowYaml(appName, mode) {
+        const norm = (appName || 'my-sn24-app').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-|-$/g, '') || 'my-app';
+        const buildFlag = mode === 'static-site-v1' ? '--static' : '--dynamic';
+        return [
+          'name: Deploy to ms.computer',
+          'on:',
+          '  push:',
+          '    branches: [main]',
+          '  workflow_dispatch:',
+          'jobs:',
+          '  deploy:',
+          '    runs-on: ubuntu-24.04',
+          '    steps:',
+          '      - uses: actions/checkout@v4',
+          '      - name: Install mscomputer CLI',
+          '        run: |',
+          '          curl -fsSL https://get.ms.computer/install.sh | sh',
+          '          echo "$HOME/.local/bin" >> "$GITHUB_PATH"',
+          '      - name: Plan, Build (' + mode + ') & Deploy',
+          '        run: |',
+          '          STAGE="$RUNNER_TEMP/stage"',
+          '          mkdir -p "$STAGE" && rsync -a --exclude .git --exclude .github --exclude ".env*" ./ "$STAGE/"',
+          '          cd "$STAGE" && git init -q && git add -A && git -c user.name="CI" -c user.email="ci@local" commit -qm "stage"',
+          '          mscomputer plan --write --json',
+          '          mscomputer build ' + buildFlag,
+          '          mscomputer deploy --name ' + norm
+        ].join('\n');
+      }
+
+      function updateBlueprintTexts(audit) {
+        const appName = (document.getElementById('bpAppNameInput').value || 'my-sn24-app').toLowerCase().replace(/[^a-z0-9-]+/g, '-') || 'my-app';
+        const flag = audit.mode === 'static-site-v1' ? '--static' : '--dynamic';
+        document.getElementById('bpDetectedMode').textContent = audit.mode;
+        document.getElementById('bpCliPre').textContent = [
+          'curl -fsSL https://get.ms.computer/install.sh | sh',
+          'mscomputer plan --write --json',
+          'mscomputer build ' + flag,
+          'mscomputer deploy --name ' + appName
+        ].join('\n');
+        document.getElementById('bpYamlPre').textContent = generateDeployWorkflowYaml(appName, audit.mode);
+      }
+
+      function runSmokeSimulation() {
+        const audit = classifyAndAudit(state.files);
+        document.getElementById('htmlPreviewWrap').classList.add('hidden');
+        const log = document.getElementById('smokeLogBox');
+        log.classList.remove('hidden');
+
+        const lines = [
+          '$ mscomputer plan --write --json',
+          '  -> provider: ' + (audit.mode === 'static-site-v1' ? 'staticfile' : 'railpack-runtime') + ' (exit 0)',
+          '$ mscomputer build ' + (audit.mode === 'static-site-v1' ? '--static' : '--dynamic'),
+          '  -> profile: small-v1 (1 CPU, 1 GiB RAM, uid=65532, rootfs=EROFS, egress=none)'
+        ];
+
+        const failed = audit.checks.filter(c => !c.ok);
+        if (failed.length === 0) {
+          lines.push('  -> smoke check #1 GET / -> 200 OK (11ms)');
+          lines.push('  -> smoke check #2 GET / -> 200 OK (4ms)');
+          lines.push('✓ Exported verified linux/amd64 OCI image to .mscomputer/oci (' + audit.mode + ')');
+          log.className = 'w-full h-48 overflow-auto rounded-xl bg-[#10131a] text-emerald-400 p-3 mono text-[11px] leading-relaxed';
+        } else {
+          lines.push('✕ BUILD_SMOKE_FAILED — container rejected by miner acceptance rules:');
+          failed.forEach((f) => lines.push('  [BLOCKER] ' + f.title + ': ' + f.detail));
+          lines.push('Hint: Click "✨ Auto-Fix All Issues" above to patch automatically.');
+          log.className = 'w-full h-48 overflow-auto rounded-xl bg-[#10131a] text-rose-400 p-3 mono text-[11px] leading-relaxed';
+        }
+        log.textContent = lines.join('\n');
+      }
+
+      /* =========================================================================
+       * 5. SMOKE TEST BLITZ (DAILY BUG-HUNT GAME)
+       * ========================================================================= */
+      const BLITZ_SNIPPETS = [
+        {
+          title: 'server.mjs · Node HTTP API',
+          bugLine: 4,
+          lines: [
+            "import { createServer } from 'node:http';",
+            "const PORT = Number(process.env.PORT) || 3000;",
+            "const app = createServer((req, res) => res.end('ok'));",
+            "// Start listening for SN24 health checks:",
+            "app.listen(PORT, '127.0.0.1');"
+          ],
+          why: 'Line 5 binds 127.0.0.1! Containers on SN24 must listen on 0.0.0.0:$PORT or GET / smoke checks time out.'
+        },
+        {
+          title: 'notes.mjs · Express Handler',
+          bugLine: 2,
+          lines: [
+            "export function saveNote(req, res) {",
+            "  const payload = JSON.stringify({ t: Date.now() });",
+            "  fs.writeFileSync('/app/data/notes.json', payload);",
+            "  res.writeHead(200).end('saved');",
+            "}"
+          ],
+          why: 'Line 3 writes to /app/data! The small-v1 root filesystem is read-only (EROFS); only 64 MiB /tmp is writable.'
+        },
+        {
+          title: 'chat.mjs · Realtime Server',
+          bugLine: 1,
+          lines: [
+            "import { createServer } from 'node:http';",
+            "import { WebSocketServer } from 'ws';",
+            "const srv = createServer((req, res) => res.end('up'));",
+            "srv.listen(Number(process.env.PORT) || 3000, '0.0.0.0');"
+          ],
+          why: 'Line 2 uses WebSockets! WebSockets and streaming responses are unsupported in this ms.computer release.'
+        },
+        {
+          title: 'weather-proxy.mjs · Backend Proxy',
+          bugLine: 2,
+          lines: [
+            "const srv = createServer(async (req, res) => {",
+            "  if (req.url === '/') return res.end('ok');",
+            "  const r = await fetch('https://api.open-meteo.com/v1/forecast');",
+            "  res.end(await r.text());",
+            "});"
+          ],
+          why: 'Line 3 calls fetch() from inside the server container! small-v1 has zero outbound internet egress (call public APIs from the visitor browser instead).'
+        },
+        {
+          title: 'Staging Directory · Static Site',
+          bugLine: 3,
+          lines: [
+            "index.html         (14 KiB)",
+            "assets/logo.svg    (3 KiB)",
+            "styles/main.css    (6 KiB)",
+            ".env               (ADMIN_TOKEN=...)"
+          ],
+          why: 'Line 4 leaves .env in the staged project! Deployed OCI images are public to every miner and .env breaks clean static detection.'
+        }
+      ];
+
+      function startBlitzGame(shuffle) {
+        const pool = BLITZ_SNIPPETS.slice();
+        if (shuffle) pool.sort(() => Math.random() - 0.5);
+        state.blitz.items = pool;
+        state.blitz.step = 0;
+        state.blitz.score = 0;
+        state.blitz.history = [];
+        document.getElementById('blitzSummaryCard').classList.add('hidden');
+        document.getElementById('blitzFeedbackBox').classList.add('hidden');
+        document.getElementById('blitzCodeCard').classList.remove('hidden');
+        renderBlitzStep();
+      }
+
+      function renderBlitzStep() {
+        const b = state.blitz;
+        const cur = b.items[b.step];
+        if (!cur) return;
+        document.getElementById('blitzStepLabel').textContent = 'SNIPPET ' + (b.step + 1) + ' / ' + b.items.length;
+        document.getElementById('blitzScoreLabel').textContent = 'SCORE: ' + b.score;
+        document.getElementById('blitzFileTitle').textContent = cur.title;
+
+        const box = document.getElementById('blitzLinesBox');
+        box.innerHTML = '';
+        cur.lines.forEach((ln, idx) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full text-left px-3.5 py-2.5 hover:bg-orange-500/20 flex items-center gap-3 text-zinc-100 transition';
+          btn.innerHTML = '<span class="text-zinc-500 w-5 text-right select-none">' + (idx + 1) + '</span>' +
+            '<span class="whitespace-pre-wrap">' + esc(ln) + '</span>';
+          btn.addEventListener('click', () => handleBlitzPick(idx));
+          box.appendChild(btn);
+        });
+      }
+
+      function handleBlitzPick(lineIdx) {
+        const b = state.blitz;
+        const cur = b.items[b.step];
+        if (!cur) return;
+        const ok = lineIdx === cur.bugLine;
+        b.history.push(ok);
+        if (ok) b.score += 200;
+
+        const fb = document.getElementById('blitzFeedbackBox');
+        fb.classList.remove('hidden');
+        fb.className = 'p-3.5 rounded-xl border text-xs font-semibold ' +
+          (ok ? 'bg-emerald-50 border-emerald-300 text-emerald-950' : 'bg-rose-50 border-rose-300 text-rose-950');
+        fb.textContent = (ok ? '✓ Nailed it! ' : '✕ Smoke test crashed! ') + cur.why;
+
+        setTimeout(() => {
+          b.step++;
+          if (b.step >= b.items.length) {
+            document.getElementById('blitzCodeCard').classList.add('hidden');
+            const right = b.history.filter(Boolean).length;
+            const rkts = right === 5 ? '🚀🚀🚀' : (right >= 3 ? '🚀🚀▫️' : '🚀▫️▫️');
+            document.getElementById('blitzFinalHeadline').textContent = rkts + ' ' + right + '/5 Bugs Caught!';
+            document.getElementById('blitzSharePre').textContent =
+              'Studio 24 · Smoke Test Blitz ' + rkts + ' (' + right + '/5 · ' + b.score + ' pts)\n' +
+              b.history.map(x => x ? '🟩' : '🟥').join('') + ' · ms.computer pre-flight';
+            document.getElementById('blitzSummaryCard').classList.remove('hidden');
+          } else {
+            renderBlitzStep();
+          }
+        }, 1200);
+      }
+
+      /* =========================================================================
+       * 6. HELPERS & EVENT WIRING
+       * ========================================================================= */
+      function esc(s) {
+        return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+      }
+
+      let toastTimer = null;
+      function toast(msg) {
+        const el = document.getElementById('stToast');
+        el.textContent = msg;
+        el.classList.remove('hidden');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => el.classList.add('hidden'), 2500);
+      }
+
+      function copySafe(txt, msg) {
+        const done = () => toast(msg);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(done).catch(() => fallbackCopy(txt, done));
+        } else fallbackCopy(txt, done);
+      }
+
+      function fallbackCopy(txt, cb) {
+        try {
+          const ta = document.createElement('textarea');
+          ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+          document.body.appendChild(ta); ta.select(); document.execCommand('copy');
+          document.body.removeChild(ta); cb();
+        } catch (e) {}
+      }
+
+      function switchMainView(v) {
+        state.view = v;
+        ['navWorkbenchBtn', 'navWorkflowBtn', 'navBlitzBtn'].forEach(id => document.getElementById(id).classList.remove('tab-btn-active'));
+        document.getElementById('workbenchView').classList.toggle('hidden', v !== 'workbench');
+        document.getElementById('workflowView').classList.toggle('hidden', v !== 'workflow');
+        document.getElementById('blitzView').classList.toggle('hidden', v !== 'blitz');
+
+        if (v === 'workbench') document.getElementById('navWorkbenchBtn').classList.add('tab-btn-active');
+        if (v === 'workflow') {
+          document.getElementById('navWorkflowBtn').classList.add('tab-btn-active');
+          updateBlueprintTexts(classifyAndAudit(state.files));
+        }
+        if (v === 'blitz') {
+          document.getElementById('navBlitzBtn').classList.add('tab-btn-active');
+          if (!state.blitz.items.length) startBlitzGame(false);
+        }
+      }
+
+      function initEvents() {
+        const tpls = getTemplates();
+        state.files = JSON.parse(JSON.stringify(tpls.broken_node.files));
+        state.activeFile = 'server.mjs';
+
+        document.getElementById('navWorkbenchBtn').addEventListener('click', () => switchMainView('workbench'));
+        document.getElementById('navWorkflowBtn').addEventListener('click', () => switchMainView('workflow'));
+        document.getElementById('navBlitzBtn').addEventListener('click', () => switchMainView('blitz'));
+
+        document.getElementById('templateSelect').addEventListener('change', (e) => {
+          const pick = getTemplates()[e.target.value];
+          if (!pick) return;
+          state.files = JSON.parse(JSON.stringify(pick.files));
+          state.activeFile = Object.keys(state.files)[0] || '';
+          renderWorkbench();
+        });
+
+        document.getElementById('codeEditor').addEventListener('input', (e) => {
+          if (!state.activeFile) return;
+          state.files[state.activeFile] = e.target.value;
+          renderWorkbench();
+        });
+
+        document.getElementById('autoFixBtn').addEventListener('click', applyAutoFixes);
+        document.getElementById('runSmokeSimBtn').addEventListener('click', runSmokeSimulation);
+
+        document.getElementById('newFileBtn').addEventListener('click', () => {
+          document.getElementById('newFileDrawer').classList.remove('hidden');
+          document.getElementById('newFileNameInput').focus();
+        });
+        document.getElementById('cancelNewFileBtn').addEventListener('click', () => {
+          document.getElementById('newFileDrawer').classList.add('hidden');
+        });
+        document.getElementById('confirmNewFileBtn').addEventListener('click', () => {
+          const fn = document.getElementById('newFileNameInput').value.trim();
+          if (!fn) return;
+          state.files[fn] = state.files[fn] || '';
+          state.activeFile = fn;
+          document.getElementById('newFileNameInput').value = '';
+          document.getElementById('newFileDrawer').classList.add('hidden');
+          renderWorkbench();
+        });
+
+        document.getElementById('deleteFileBtn').addEventListener('click', () => {
+          if (Object.keys(state.files).length <= 1) {
+            toast('Keep at least one file in the project');
+            return;
+          }
+          delete state.files[state.activeFile];
+          state.activeFile = Object.keys(state.files)[0] || '';
+          renderWorkbench();
+        });
+
+        document.getElementById('uploadFilesInput').addEventListener('change', (e) => {
+          const flist = Array.from(e.target.files || []);
+          if (!flist.length) return;
+          const loaded = {};
+          let done = 0;
+          flist.forEach((f) => {
+            if (f.size > 512 * 1024) { done++; return; }
+            const r = new FileReader();
+            r.onload = function (ev) {
+              loaded[f.name] = String(ev.target.result || '');
+              done++;
+              if (done === flist.length && Object.keys(loaded).length > 0) {
+                state.files = loaded;
+                state.activeFile = Object.keys(loaded)[0];
+                renderWorkbench();
+                toast('Loaded ' + Object.keys(loaded).length + ' file(s) into Workbench!');
+              }
+            };
+            r.readAsText(f);
+          });
+        });
+
+        document.getElementById('exportZipBtn').addEventListener('click', () => {
+          const audit = classifyAndAudit(state.files);
+          const bundle = Object.assign({}, state.files);
+          const appName = document.getElementById('bpAppNameInput').value || 'my-sn24-app';
+          bundle['.github/workflows/deploy.yml'] = generateDeployWorkflowYaml(appName, audit.mode);
+          const blob = buildZipBlob(bundle);
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'studio24-ready.zip';
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 1500);
+          toast('Exported studio24-ready.zip (includes GitHub deploy workflow)!');
+        });
+
+        document.getElementById('bpAppNameInput').addEventListener('input', () => {
+          updateBlueprintTexts(classifyAndAudit(state.files));
+        });
+        document.getElementById('copyCliBlockBtn').addEventListener('click', () => {
+          copySafe(document.getElementById('bpCliPre').textContent, 'Copied CLI deploy commands!');
+        });
+        document.getElementById('copyYamlBlockBtn').addEventListener('click', () => {
+          copySafe(document.getElementById('bpYamlPre').textContent, 'Copied GitHub Actions deploy.yml!');
+        });
+
+        document.getElementById('blitzPracticeBtn').addEventListener('click', () => startBlitzGame(true));
+        document.getElementById('blitzCopyCardBtn').addEventListener('click', () => {
+          copySafe(document.getElementById('blitzSharePre').textContent, 'Copied Smoke Test Blitz card!');
+        });
+
+        renderWorkbench();
+      }
+
+      window.onload = initEvents;
+    })();
+  </script>
+</body>
+</html>
